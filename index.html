@@ -1,230 +1,188 @@
 <!DOCTYPE html>
 <html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Click Anywhere</title>
+  <style>
+    /* remove focus outlines */
+    *:focus { outline: none !important; }
 
-        <title>Screenshot by tanziran</title>
+    html, body {
+      margin: 0; padding: 0;
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: black;
+      cursor: pointer;
+    }
 
-        <meta property="og:title" content="Screenshot">
-        <meta property="og:url" content="https://">
-        <meta property="og:site_name" content="tanziran">
-        <meta property="og:image" content="https://tanziran.github.io/Killer-Jeff-for-html/lightshot.png">
-        <meta property="og:description" content="Captured with tanziran">
-        <meta property="og:type" content="website">
+    #message {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 100%; text-align: center;
+      font-family: Arial, sans-serif;
+      font-size: 3rem;
+      color: #ff0000;
+      /* heavy glow, just like before */
+      text-shadow:
+        0 0 5px #ff0000,
+        0 0 10px #ff0000,
+        0 0 20px #ff0000,
+        0 0 40px #ff0000,
+        0 0 80px #ff0000;
+      /* pulse the intensity */
+      animation:
+        pulse 2s infinite ease-in-out,
+        hue 5s infinite linear;
+      user-select: none;
+      pointer-events: none;
+    }
 
-        <meta name="twitter:card" content="photo">
-        <meta name="twitter:title" content="Screenshot">
-        <meta name="twitter:site" content="@tanziran">
-        <meta name="twitter:description" content="Captured with tanziran">
-        <meta name="twitter:image:src" content="https://tanziran.github.io/Killer-Jeff-for-html/lightshot.png">
+    /* glow pulsing */
+    @keyframes pulse {
+      0%, 100% {
+        text-shadow:
+          0 0 5px #ff0000,
+          0 0 10px #ff0000,
+          0 0 20px #ff0000,
+          0 0 40px #ff0000,
+          0 0 80px #ff0000;
+      }
+      50% {
+        text-shadow:
+          0 0 8px #ff3333,
+          0 0 16px #ff3333,
+          0 0 32px #ff3333,
+          0 0 64px #ff3333,
+          0 0 128px #ff3333;
+      }
+    }
 
-        <link rel="preconnect" href="https://fonts.gstatic.com">
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;900&display=swap" rel="stylesheet">
+    /* cycle the hue of that red glow through the full spectrum */
+    @keyframes hue {
+      from { filter: hue-rotate(0deg); }
+      to   { filter: hue-rotate(360deg); }
+    }
 
-        <style type="text/css">
-            p {
-                margin: 0;
-            }
+    video {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="message">Hello! Click anywhere.</div>
+  <video id="eaVideo" loop playsinline>
+    <source src="ea.mp4" type="video/mp4"/>
+  </video>
 
-            *, *::before, *::after {
-                box-sizing: border-box;
-            }
+  <script>
+    const msg = document.getElementById('message');
+    const vid = document.getElementById('eaVideo');
+    let wakeLock = null;
 
-            .overlay, .scare {
-                position: fixed;
+    // 1) Fullscreen
+    async function goFullscreen() {
+      try { await document.documentElement.requestFullscreen(); }
+      catch {}
+    }
+    function watchFullscreen() {
+      ['fullscreenchange','webkitfullscreenchange','msfullscreenchange']
+        .forEach(evt => document.addEventListener(evt, () => {
+          if (!document.fullscreenElement &&
+              !document.webkitFullscreenElement &&
+              !document.msFullscreenElement) {
+            goFullscreen();
+          }
+        }));
+    }
 
-                top: 0;
-                left: 0;
+    // 2) Pointer Lock
+    function lockPointer() {
+      if (document.body.requestPointerLock) {
+        document.body.requestPointerLock();
+        document.addEventListener('pointerlockchange', () => {
+          if (document.pointerLockElement !== document.body) {
+            document.body.requestPointerLock();
+          }
+        });
+      }
+    }
 
-                height: 100vh;
-                width: 100vw;
-            }
+    // 3) Keyboard Lock (Chromium-only)
+    async function lockKeyboard() {
+      if (navigator.keyboard?.lock) {
+        try { await navigator.keyboard.lock(); }
+        catch {}
+      }
+    }
 
-            p.overlay-title {
-                font-size: 24px;
-                font-weight: 900;
-                color: black;
-                line-height: 1;
+    // 4) Playback Lock
+    function lockPlayback() {
+      vid.addEventListener('pause', () => vid.play());
+      vid.addEventListener('ended', () => vid.play());
+      document.addEventListener('contextmenu', e => e.preventDefault());
+    }
 
-                margin-bottom: 16px;
-            }
+    // 5) Block exit/refresh keys
+    function blockKeys(e) {
+      const blocked = ['Escape','F11','F5'];
+      if (blocked.includes(e.key) ||
+          (e.ctrlKey && ['w','r'].includes(e.key.toLowerCase()))) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }
 
-            .overlay-button {
-                display: inline-flex;
-                align-items: center;
+    // 6) Screen Wake Lock
+    async function requestWakeLock() {
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () =>
+          console.log('Wake Lock released')
+        );
+      } catch (err) {
+        console.error('WakeLock error:', err.name, err.message);
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        requestWakeLock();
+      }
+    });
 
-                height: 40px;
+    // 7) Screen Orientation Lock
+    async function lockOrientation() {
+      try {
+        await screen.orientation.lock('landscape');
+      } catch {}
+    }
 
-                padding-right: 24px;
-                padding-left: 24px;
+    // start everything after one click
+    async function startLockdown() {
+      msg.style.display = 'none';
+      vid.style.display = 'block';
 
-                font-size: 16px;
-                font-weight: 500;
-                line-height: 1;
+      await vid.play().catch(() => {});
+      lockPlayback();
 
-                border-radius: 4px;
+      await goFullscreen();
+      watchFullscreen();
 
-                margin: 4px;
+      lockPointer();
+      lockKeyboard();
+      document.addEventListener('keydown', blockKeys, { capture: true });
 
-                cursor: pointer;
-            }
+      requestWakeLock();
+      lockOrientation();
+    }
 
-            .overlay-buttons-wrapper {
-                margin: 24px -8px -8px;
-            }
-
-            #accept-button {
-                background-color: rgb(132, 94, 194);
-
-                color: white;
-            }
-
-            #decline-button {
-                color: rgb(132, 94, 194);
-
-                border: 2px solid rgb(132, 94, 194);
-            }
-
-            p.overlay-description {
-                font-size: 16px;
-                font-weight: 400;
-                color: rgba(0, 0, 0, 0.5);
-                line-height: 1.25;
-
-                margin-bottom: 16px;
-            }
-
-            a.overlay-link {
-                display: inline-block;
-
-                text-decoration: none;
-
-                font-size: 16px;
-                font-weight: 500;
-                color: rgb(132, 94, 194);
-                line-height: 1;
-
-                position: relative;
-
-                margin-top: 16px;
-            }
-
-            a.overlay-link::before {
-                position: absolute;
-
-                content: "";
-
-                height: calc(50% + 4px);
-                width: calc(100% + 8px);
-
-                bottom: -4px;
-                left: -4px;
-
-                background-color: rgba(132, 94, 194, 0.1);
-            }
-
-            .overlay-body {
-                max-width: 512px;
-
-                text-align: center;
-
-                font-family: "Inter", sans-serif;
-            }
-
-            .overlay[hidden] {
-                display: none;
-            }
-
-            .overlay {
-                z-index: 2;
-
-                display: flex;
-                align-items: center;
-                justify-content: center;
-
-                background-color: #f5f6fa;
-
-                padding-right: 24px;
-                padding-left: 24px;
-            }
-
-            .scare {
-                z-index: 1;
-            }
-
-            video#video {
-                height: 100%;
-                width: 100%;
-
-                object-fit: cover;
-            }
-
-            video#video::-webkit-media-controls-enclosure {
-                display:none !important;
-            }
-        </style>
-    </head>
-    <body>
-        <div id="overlay" class="overlay">
-            <div class="overlay-body">
-                <p class="overlay-title">Cookies and user-generated content</p>
-
-                <p class="overlay-description">This website uses cookies to offer you the most relevant information and
-                                               better understand how you use this website. Please accept cookies for
-                                               optimal performance.</p>
-
-                <p class="overlay-description">User-generated content may not be suitable for visitors who are at <b>high
-                                               risk of photosensitive epileptic seizes</b>.</p>
-
-                <div class="overlay-buttons-wrapper">
-                    <div id="accept-button" class="overlay-button">Accept</div>
-                    <div id="decline-button" class="overlay-button">Decline</div>
-                </div>
-
-                <a href="https://tanziran.github.io/" target="_blank" class="overlay-link">home</a>
-            </div>
-        </div>
-
-        <div class="scare">
-            <video id="video" class="video" src="./video.mp4" loop></video>
-        </div>
-
-        <script type="text/javascript">
-            const video = document.getElementById("video");
-            const overlay = document.getElementById("overlay");
-            const declineButton = document.getElementById("decline-button");
-            const acceptButton = document.getElementById("accept-button");
-
-            let hasClicked;
-
-            window.onbeforeunload = function( ) {
-                if(hasClicked) return true;
-            };
-
-            function buttonClick(event) {
-                event.preventDefault();
-                if(!hasClicked) hasClicked = true;
-                overlay.hidden = true;
-                video.play();
-                videoClick();
-            }
-
-            function videoClick(event) {
-                if(event) event.preventDefault();
-                // if not fullscreen
-                const { documentElement } = document;
-                if(documentElement.requestFullscreen) documentElement.requestFullscreen();
-                else if(documentElement.mozRequestFullScreen) documentElement.mozRequestFullScreen();
-                else if(documentElement.webkitRequestFullscreen) documentElement.webkitRequestFullscreen();
-                else if(documentElement.msRequestFullscreen) documentElement.msRequestFullscreen();
-            }
-
-            acceptButton.addEventListener("click", buttonClick);
-            declineButton.addEventListener("click", buttonClick);
-            video.addEventListener("click", videoClick);
-        </script>
-    </body>
+    document.body.addEventListener('click', startLockdown, { once: true });
+  </script>
+</body>
 </html>
-
-
